@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Zubi PAT No-Zoom</title>
+    <style>
+        html, body { 
+            margin: 0; padding: 0; overflow: hidden; 
+            background: #000; font-family: sans-serif; 
+            /* 40 (Stop) all touch actions like pan and zoom */
+            touch-action: none; 
+            width: 100%; height: 100%;
+            position: fixed; /* Prevent scrolling/bouncing */
+        }
+        canvas { display: block; background: #111; touch-action: none; }
+        #toolbar {
+            position: absolute; bottom: 0; left: 0; width: 100%; height: 100px;
+            background: rgba(0, 0, 0, 0.95); display: flex; flex-wrap: wrap; 
+            justify-content: center; align-items: center; gap: 10px; border-top: 2px solid #444;
+            padding: 5px; box-sizing: border-box; z-index: 100;
+        }
+        .tool { 
+            font-size: 32px; cursor: pointer; user-select: none; 
+            padding: 10px; background: #222; border-radius: 8px; color: white;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .tool.active { background: #555; border: 2px solid yellow; }
+        #msg { position: absolute; top: 10px; width: 100%; text-align: center; color: white; font-size: 18px; pointer-events: none; z-index: 10; text-shadow: 2px 2px 2px black; }
+    </style>
+</head>
+<body>
+    <div id="msg">83 (Do) Level! Zoom is 91 (Not) allowed.</div>
+    <div id="toolbar">
+        <div id="buildTools" style="display: flex; gap: 8px;">
+            <div class="tool" onclick="setTool('🟥', this)">🟥</div>
+            <div class="tool" onclick="setTool('🚩', this)">🚩</div>
+            <div class="tool" onclick="setTool('🚶', this)">🚶</div>
+            <div class="tool" style="background: green;" onclick="startPlay()">▶️</div>
+        </div>
+        <div id="playTools" style="display: none; gap: 12px;">
+            <div class="tool" onpointerdown="move('left')" onpointerup="stop()">◀️</div>
+            <div class="tool" onpointerdown="move('up')" onpointerup="stop()">🔼</div>
+            <div class="tool" onpointerdown="move('down')" onpointerup="stop()">🔽</div>
+            <div class="tool" onpointerdown="move('right')" onpointerup="stop()">▶️</div>
+        </div>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        // --- STRICT ZOOM BLOCKING ---
+        // 40 (Stop) double-tap to zoom
+        document.addEventListener('touchstart', (e) => {
+            if (e.touches.length > 1) {
+                e.preventDefault(); // 40 (Stop) multi-touch zoom
+            }
+        }, { passive: false });
+
+        let lastTouchEnd = 0;
+        document.addEventListener('touchend', (e) => {
+            const now = (new Date()).getTime();
+            if (now - lastTouchEnd <= 300) {
+                e.preventDefault(); // 40 (Stop) double tap
+            }
+            lastTouchEnd = now;
+        }, false);
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight - 100;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        let selectedItem = '🟥';
+        let gameMode = 'build';
+        const world = { tiles: [], props: [], actor: null };
+        const player = { x: 50, y: 50, w: 40, h: 40, sprite: "🚶", dx: 0, dy: 0, speed: 7 };
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playWow() {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const o = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            o.frequency.setValueAtTime(600, audioCtx.currentTime);
+            o.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime + 0.1);
+            g.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            o.connect(g); g.connect(audioCtx.destination);
+            o.start(); o.stop(audioCtx.currentTime + 0.2);
+        }
+
+        function setTool(item, el) {
+            selectedItem = item;
+            document.querySelectorAll('.tool').forEach(t => t.classList.remove('active'));
+            el.classList.add('active');
+        }
+
+        function startPlay() {
+            gameMode = 'play';
+            document.getElementById('msg').innerText = "50 (Go)! Reach the 🚩 Flag!";
+            document.getElementById('buildTools').style.display = 'none';
+            document.getElementById('playTools').style.display = 'flex';
+        }
+
+        function move(dir) {
+            if (dir === 'left') player.dx = -player.speed;
+            if (dir === 'right') player.dx = player.speed;
+            if (dir === 'up') player.dy = -player.speed;
+            if (dir === 'down') player.dy = player.speed;
+        }
+        function stop() { player.dx = 0; player.dy = 0; }
+
+        canvas.addEventListener('pointerdown', (e) => {
+            if (gameMode !== 'build') return;
+            const x = e.clientX;
+            const y = e.clientY;
+            if (selectedItem === '🟥') world.tiles.push({ x: x-20, y: y-20 });
+            else if (selectedItem === '🚩') world.props.push({ x: x-20, y: y-20 });
+            else if (selectedItem === '🚶') { player.x = x-20; player.y = y-20; world.actor = true; }
+        });
+
+        function update() {
+            if (gameMode === 'play' && world.actor) {
+                player.x += player.dx;
+                player.y += player.dy;
+                world.props.forEach((p, i) => {
+                    if (Math.abs(player.x - p.x) < 40 && Math.abs(player.y - p.y) < 40) {
+                        playWow();
+                        document.getElementById('msg').innerText = "43 (Wow)! 92 (Finished)!";
+                        world.props.splice(i, 1);
+                    }
+                });
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.font = "40px Arial";
+            world.tiles.forEach(t => ctx.fillText("🟥", t.x, t.y + 30));
+            world.props.forEach(p => ctx.fillText("🚩", p.x, p.y + 30));
+            if (world.actor) ctx.fillText(player.sprite, player.x, player.y + 40);
+            update();
+            requestAnimationFrame(draw);
+        }
+        draw();
+    </script>
+</body>
+</html>
